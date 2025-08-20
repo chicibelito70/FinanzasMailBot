@@ -1,41 +1,61 @@
+const fs = require('fs');
 const { google } = require('googleapis');
-const { authorize } = require('./auth');
-const { classifyEmail } = require('./classifier');
-const { appendRow } = require('./sheets');
+const classifyEmail = require('./classify');
+const writeToSheet = require('./sheets');
 
-const SHEET_ID = "AQUI_TU_ID_DE_HOJA"; // Copia el ID de tu Google Sheet
+const SCOPES = [
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/spreadsheets'
+];
+const TOKEN_PATH = 'token.json';
 
-(async () => {
-  const auth = await authorize();
+fs.readFile('credentials.json', (err, content) => {
+  if (err) return console.error('Error loading client secret file:', err);
+  authorize(JSON.parse(content), listMessages);
+});
+
+function authorize(credentials, callback) {
+  const { client_secret, client_id, redirect_uris } = credentials.installed;
+  const oAuth2Client = new google.auth.OAuth2(client_id, client_secret, redirect_uris[0]);
+
+  fs.readFile(TOKEN_PATH, (err, token) => {
+    if (err) return getNewToken(oAuth2Client, callback);
+    oAuth2Client.setCredentials(JSON.parse(token));
+    callback(oAuth2Client);
+  });
+}
+
+function getNewToken(oAuth2Client, callback) {
+  const authUrl = oAuth2Client.generateAuthUrl({
+    access_type: 'offline',
+    scope: SCOPES,
+  });
+  console.log('Autoriza esta app visitando esta URL:', authUrl);
+}
+
+async function listMessages(auth) {
   const gmail = google.gmail({ version: 'v1', auth });
-
-  // Buscar últimos 10 correos financieros
   const res = await gmail.users.messages.list({
     userId: 'me',
-    maxResults: 10,
-    q: 'from:(@bhd.com.do OR @popularenlinea.com OR @scotiabank.com OR "estado de cuenta" OR "depósito" OR "compra")'
+    maxResults: 5, // ejemplo: últimos 5 correos
   });
 
   const messages = res.data.messages || [];
-
   for (let msg of messages) {
-    const full = await gmail.users.messages.get({
+    const email = await gmail.users.messages.get({
       userId: 'me',
       id: msg.id,
     });
 
-    const headers = full.data.payload.headers;
-    const subject = headers.find(h => h.name === 'Subject')?.value || 'Sin asunto';
-    const snippet = full.data.snippet;
-    const date = headers.find(h => h.name === 'Date')?.value || new Date().toISOString();
+    const snippet = email.data.snippet;
+    const classification = classifyEmail(snippet);
 
-    const { tipo, monto } = classifyEmail(subject + ' ' + snippet);
-
-    const row = [date, subject, snippet, monto, tipo];
-    await appendRow(SHEET_ID, row);
-
-    console.log("✅ Guardado en Sheets:", row);
+    // Guardamos en Sheets
+    await writeToSheet(auth, [
+      new Date().toLocaleString(),
+      classification.type,
+      classification.description,
+      classification.amount
+    ]);
   }
-
-  console.log("📊 Todos los correos se guardaron en Google Sheets.");
-})();
+}
