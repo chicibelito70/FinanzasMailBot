@@ -1,4 +1,5 @@
 const { google } = require('googleapis');
+const fs = require('fs');
 
 async function writeToSheet(auth, values) {
   const sheets = google.sheets({ version: 'v4', auth });
@@ -6,7 +7,7 @@ async function writeToSheet(auth, values) {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: 'Hoja1!A1',
+    range: 'RegistrosDiarios',
     valueInputOption: 'RAW',
     resource: {
       values: [values],
@@ -15,5 +16,7 @@ async function writeToSheet(auth, values) {
 
   console.log('✅ Datos guardados en Google Sheets:', values);
 }
+
+
 
 module.exports = writeToSheet;

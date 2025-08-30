@@ -2,6 +2,7 @@ const fs = require('fs');
 const { google } = require('googleapis');
 const classifyEmail = require('./classify');
 const writeToSheet = require('./sheets');
+const readline = require('readline');
 
 const SCOPES = [
   'https://www.googleapis.com/auth/gmail.readonly',
@@ -31,6 +32,25 @@ function getNewToken(oAuth2Client, callback) {
     scope: SCOPES,
   });
   console.log('Autoriza esta app visitando esta URL:', authUrl);
+
+  // Solicita el código en la terminal
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  rl.question('Introduce el código de autorización aquí: ', (code) => {
+    rl.close();
+    oAuth2Client.getToken(code, (err, token) => {
+      if (err) return console.error('Error recuperando el token', err);
+      oAuth2Client.setCredentials(token);
+      // Guarda el token para futuras ejecuciones
+      fs.writeFile(TOKEN_PATH, JSON.stringify(token), (err) => {
+        if (err) return console.error(err);
+        console.log('Token almacenado en', TOKEN_PATH);
+      });
+      callback(oAuth2Client);
+    });
+  });
 }
 
 async function listMessages(auth) {
